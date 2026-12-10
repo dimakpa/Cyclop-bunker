@@ -126,6 +126,12 @@ final class PointerWatcher {
     private func tick() {
         let point = NSEvent.mouseLocation
         updateRate(for: point)
+        sample(point, at: Date())
+    }
+
+    /// The state transition is separate from the timer so external panel
+    /// changes and dwell timing can be checked without moving the real mouse.
+    func sample(_ point: CGPoint, at now: Date) {
 
         let interactive = isDragging() || interactiveRect.contains(point)
         if wasInteractive != interactive {
@@ -133,7 +139,17 @@ final class PointerWatcher {
             onInteractiveChange?(interactive)
         }
 
-        let inside = (isInside ? closeRect : openRect).contains(point)
+        let panelOpen = isPanelOpen()
+        let inside = (panelOpen ? closeRect : openRect).contains(point)
+
+        // A deferred collapse can land after the pointer was recorded inside.
+        // Reconcile in both directions: the old guard below handled only an
+        // expanded panel whose watcher thought the pointer was outside.
+        if inside, isInside, !panelOpen {
+            awaitingSince = nil
+            onChange?(true)
+            return
+        }
 
         // Whether the panel is open and where the pointer is are two separate
         // facts, and only one of them is tracked here. They are supposed to
@@ -145,12 +161,12 @@ final class PointerWatcher {
         // the pointer is the authority, so say so again.
         // A drag is the one time the panel is meant to stand open with the
         // pointer off it: it was opened to be dropped onto.
-        if !inside, !isInside, !isDragging(), isPanelOpen() {
+        if !inside, !isInside, !isDragging(), panelOpen {
             guard let start = awaitingSince else {
-                awaitingSince = Date()
+                awaitingSince = now
                 return
             }
-            guard Date().timeIntervalSince(start) >= closeDelay else { return }
+            guard now.timeIntervalSince(start) >= closeDelay else { return }
             awaitingSince = nil
             onChange?(false)
             return
@@ -161,10 +177,10 @@ final class PointerWatcher {
             return
         }
         guard let start = awaitingSince else {
-            awaitingSince = Date()
+            awaitingSince = now
             return
         }
-        guard Date().timeIntervalSince(start) >= (inside ? openDelay : closeDelay) else { return }
+        guard now.timeIntervalSince(start) >= (inside ? openDelay : closeDelay) else { return }
         awaitingSince = nil
         isInside = inside
         onChange?(inside)

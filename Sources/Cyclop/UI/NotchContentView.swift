@@ -128,13 +128,17 @@ struct NotchContentView: View {
             EmptyView()
         case .currency:
             CurrencyRateDate(currencies: vm.currencies)
-        case .notes:
-            NotesCounter(notes: vm.notes)
+        case .monitor, .network:
+            EmptyView()
         case .teleprompter:
             EmptyView()
         case .utilities:
             EmptyView()
         case .settings:
+            EmptyView()
+        case .reminders:
+            EmptyView()
+        case .workspaces:
             EmptyView()
         }
     }
@@ -199,37 +203,25 @@ struct NotchContentView: View {
             TranslatePane(translator: vm.translator, wantsKeyboard: $panel.wantsKeyboard)
         case .currency:
             CurrencyPane(currencies: vm.currencies, wantsKeyboard: $panel.wantsKeyboard)
-        case .notes:
-            NotesPane(notes: vm.notes, privacy: vm.privacy, wantsKeyboard: $panel.wantsKeyboard)
+        case .monitor:
+            SystemMonitorPane(monitor: vm.monitor)
+        case .network:
+            NetworkStatusPane(store: vm.network)
         case .teleprompter:
             TeleprompterPane(prompter: vm.teleprompter, wantsKeyboard: $panel.wantsKeyboard)
         case .utilities:
             UtilitiesPane(lock: vm.keyboardLock)
         case .settings:
             SettingsPane(vm: vm, shelf: vm.shelf, screenshots: vm.screenshotFolder)
+        case .reminders:
+            RemindersPane(reminders: vm.reminders, privacy: vm.privacy)
+        case .workspaces:
+            WorkspacesPane(store: vm.workspaces, runtime: vm.workspaceRuntime, session: vm.workspaceEditor, wantsKeyboard: $panel.wantsKeyboard)
         }
     }
 }
 
-/// Watches the note store itself rather than reading through the view model:
-/// notes are born and deleted inside the pane while this counter is on
-/// screen, and the view model deliberately does not forward keystroke-driven
-/// stores.
-private struct NotesCounter: View {
-    @ObservedObject var notes: NoteStore
-
-    var body: some View {
-        if !notes.notes.isEmpty {
-            Text("\(notes.notes.count)")
-                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                .foregroundStyle(Theme.tertiary)
-        }
-    }
-}
-
-/// Same reason as `NotesCounter`: rate fetches must not redraw the whole panel
-/// on every keystroke in the amount fields, so the date badge observes the
-/// store on its own.
+/// The date badge observes the currency store without redrawing the shell.
 private struct CurrencyRateDate: View {
     @ObservedObject var currencies: CurrencyStore
 
@@ -269,7 +261,7 @@ private struct Rail: View {
                 } label: {
                     Image(systemName: tab.symbol)
                         .font(.system(size: 12, weight: .medium))
-                        .frame(width: 30, height: panel.geometry.railIconHeight)
+                        .frame(width: 30, height: iconHeight)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .fill(fill(for: tab))
@@ -313,5 +305,10 @@ private struct Rail: View {
     private func fill(for tab: NotchViewModel.Tab) -> Color {
         if vm.tab == tab { return Theme.surfaceHover }
         return hovered == tab ? Theme.surface : .clear
+    }
+
+    private var iconHeight: CGFloat {
+        let count = CGFloat(max(tabs.count, 1))
+        return min(24, (panel.geometry.standardContentHeight - (count - 1) * NotchGeometry.railSpacing) / count).rounded(.down)
     }
 }

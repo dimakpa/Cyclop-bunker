@@ -46,6 +46,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Cyclop показывает ближайшие встречи и кнопку подключения к ним.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Cyclop показывает ближайшие встречи и кнопку подключения к ним.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Cyclop показывает ваши напоминания и позволяет добавлять, редактировать и завершать их.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Cyclop показывает ваши напоминания и позволяет добавлять, редактировать и завершать их.</string>
     <key>NSHumanReadableCopyright</key><string>MIT License</string>
 </dict>
 </plist>

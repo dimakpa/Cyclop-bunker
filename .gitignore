@@ -4,6 +4,7 @@ build/
 *.xcodeproj
 *.xcworkspace
 .swiftpm/
+backups/
 
 # Чтобы секрет не уехал в публичный репозиторий по случайности
 .env

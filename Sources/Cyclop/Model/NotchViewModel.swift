@@ -4,7 +4,10 @@ import Combine
 @MainActor
 final class NotchViewModel: ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
-        case media, shelf, clipboard, snippets, calendar, translate, currency, notes, teleprompter, utilities, settings
+        case media, shelf, clipboard, snippets, calendar, translate, reminders, currency
+        // Keep the persisted visibility key when replacing scratch notes.
+        case monitor = "notes"
+        case teleprompter, utilities, network, workspaces, settings
         var id: String { rawValue }
 
         var symbol: String {
@@ -15,10 +18,13 @@ final class NotchViewModel: ObservableObject {
             case .snippets: return "pin.fill"
             case .calendar: return "calendar"
             case .translate: return "translate"
+            case .reminders: return "checklist"
             case .currency: return "dollarsign.circle"
-            case .notes: return "note.text"
+            case .monitor: return "waveform.path.ecg"
             case .teleprompter: return "text.viewfinder"
             case .utilities: return "wrench.and.screwdriver.fill"
+            case .network: return "network"
+            case .workspaces: return "square.stack.3d.up"
             case .settings: return "gearshape.fill"
             }
         }
@@ -31,10 +37,13 @@ final class NotchViewModel: ObservableObject {
             case .snippets: return localized("Snippets")
             case .calendar: return localized("Calendar")
             case .translate: return localized("Translate")
+            case .reminders: return localized("Reminders")
             case .currency: return localized("Currency")
-            case .notes: return localized("Notes")
+            case .monitor: return localized("Monitoring")
             case .teleprompter: return localized("Teleprompter")
             case .utilities: return localized("Utilities")
+            case .network: return localized("Network")
+            case .workspaces: return localized("Workspaces")
             case .settings: return localized("Settings")
             }
         }
@@ -42,7 +51,7 @@ final class NotchViewModel: ObservableObject {
         /// Tabs with a field in them. Landing on one hands it the keyboard, so
         /// that arriving and typing is a single move.
         var needsKeyboard: Bool {
-            self == .translate || self == .currency || self == .snippets || self == .notes
+            self == .translate || self == .currency || self == .snippets || self == .reminders || self == .workspaces
         }
 
         /// Tabs whose content needs more than the standard 208 pt.
@@ -53,7 +62,7 @@ final class NotchViewModel: ObservableObject {
         /// privacy sections — where a list of ten switches in 208 pt is a
         /// list of three and a scroll, and settings is the one tab somebody
         /// opens specifically to go through the whole of it.
-        var wantsTallBody: Bool { self == .teleprompter || self == .settings }
+        var wantsTallBody: Bool { self == .monitor || self == .teleprompter || self == .settings || self == .reminders || self == .workspaces || self == .network }
 
         /// Every tab can be taken off the rail except the one the switches
         /// live on: with Settings gone there would be no way back.
@@ -64,16 +73,14 @@ final class NotchViewModel: ObservableObject {
         /// #27), so a seventh icon would not overflow the panel, but it would
         /// shrink every icon on the rail to make room, which is the same
         /// objection in a quieter voice. Growth continues in a second column
-        /// on the right, which the scratch notes open: they are the daily tab
-        /// of that column, so they sit where the pointer lands first. The rare
+        /// on the right, where monitoring replaces the scratch notes. The rare
         /// modes — the converter, the teleprompter — come after them, by the
         /// rule from #43 that the rail is ordered by how often a tab is
         /// glanced at. Settings joins that column rather than the content
         /// rail: it is not something to hover past on the way to a track or a
-        /// calendar, so it sits last, furthest from the tabs people actually
-        /// rest on.
+        /// calendar, so it sits last.
         static let leftRail: [Tab] = [.media, .shelf, .clipboard, .snippets, .calendar, .translate]
-        static let rightRail: [Tab] = [.notes, .currency, .teleprompter, .utilities, .settings]
+        static let rightRail: [Tab] = [.network, .reminders, .monitor, .currency, .teleprompter, .utilities, .settings]
     }
 
     /// What every screen's panel adds up to, kept by `NotchController`: this
@@ -151,7 +158,9 @@ final class NotchViewModel: ObservableObject {
             screenshotFolder.resumeIfEnabled()
         case .currency:
             currencies.start()
-        case .snippets, .translate, .notes, .teleprompter, .utilities, .settings:
+        case .reminders: reminders.start()
+        case .network: network.start()
+        case .snippets, .translate, .monitor, .teleprompter, .utilities, .workspaces, .settings:
             break
         }
     }
@@ -163,10 +172,13 @@ final class NotchViewModel: ObservableObject {
         case .calendar: calendar.stop()
         case .shelf: screenshotFolder.stop()
         case .currency: currencies.stop()
+        case .reminders: reminders.stop()
         // Taking the tab off the rail with the screen still covered would
         // leave the tap installed and no way back to it.
         case .utilities: keyboardLock.unlock()
-        case .snippets, .translate, .notes, .teleprompter, .settings: break
+        case .monitor: monitor.setActive(false)
+        case .network: network.stop()
+        case .snippets, .translate, .teleprompter, .workspaces, .settings: break
         }
     }
 
@@ -178,6 +190,7 @@ final class NotchViewModel: ObservableObject {
         isPanelActive = active
         if isVisible(.media) { media.setActive(active) }
         if isVisible(.calendar) { calendar.setActive(active) }
+        monitor.setActive(active && tab == .monitor && isVisible(.monitor))
     }
 
     private var started = false
@@ -200,6 +213,7 @@ final class NotchViewModel: ObservableObject {
             // the one permission Cyclop asks for at all, and it deserves an
             // explanation before the system dialog, not after.
             if tab == .calendar { calendar.refreshAccess() }
+            if tab == .reminders { reminders.start() }
             // The snippets file is edited from outside the app, so it is read
             // on the way in rather than held from launch.
             if tab == .snippets { snippets.reload() }
@@ -211,10 +225,8 @@ final class NotchViewModel: ObservableObject {
             // Rates update on a timer already; opening the tab asks once more
             // so a stale cache from the last few hours does not sit there.
             if tab == .currency { currencies.refreshIfNeeded() }
-            // Leaving the notes sweeps out the blank ones — they cost one
-            // hover to recreate, and a trail of empty cards is the clutter a
-            // scratchpad exists to avoid.
-            if oldValue == .notes, tab != .notes { notes.leave() }
+            if tab == .network { network.refresh() }
+            monitor.setActive(isPanelActive && tab == .monitor && isVisible(.monitor))
             // Leaving the tab that types gives the keyboard straight back —
             // done per screen, where the claim lives, in `NotchScreenPanel`.
 
@@ -243,8 +255,13 @@ final class NotchViewModel: ObservableObject {
     let translator: Translator
     let currencies: CurrencyStore
     let snippets: SnippetStore
-    let notes: NoteStore
+    let monitor = SystemMonitorStore()
+    let network = NetworkStatusStore()
     let teleprompter: TeleprompterStore
+    let reminders = RemindersStore()
+    let workspaces = WorkspaceStore()
+    let workspaceRuntime = WorkspaceRuntime()
+    let workspaceEditor = WorkspaceEditorState()
     /// Shared by every pane that shows something worth not showing.
     let privacy = PrivacyMode()
     /// Here rather than in the controller, which now rebuilds a window per
@@ -263,7 +280,6 @@ final class NotchViewModel: ObservableObject {
         self.translator = Translator()
         self.currencies = CurrencyStore()
         self.snippets = SnippetStore()
-        self.notes = NoteStore()
         self.teleprompter = TeleprompterStore()
 
         // The panel header reads through to the stores — counters, the source
@@ -279,7 +295,7 @@ final class NotchViewModel: ObservableObject {
         // `isOpen` is itself @Published and its own send does that.
         //
         // The stores with a text field in their pane — the translator, the
-        // currency converter, the snippets and the notes — are deliberately
+        // currency converter and the snippets — are deliberately
         // absent. They change on every keystroke, and redrawing the whole
         // panel per letter costs more than a stale counter: it rebuilds the
         // field, which drops the focus, so the first letter typed is also the
@@ -344,8 +360,6 @@ final class NotchViewModel: ObservableObject {
     func stop() {
         started = false
         for target in Tab.allCases { stopBackground(of: target) }
-        // Whatever was typed makes it to disk even when quitting mid-thought.
-        notes.flush()
     }
 
     /// A screenshot that arrived on its own — copied elsewhere, or synced

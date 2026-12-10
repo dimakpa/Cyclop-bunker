@@ -215,7 +215,7 @@ final class NotchScreenPanel {
         // A fresh panel starts closed. If the pointer is already sitting on
         // it — a display just woke, or was plugged in under the cursor —
         // reopen at once instead of waiting for a trip back to the notch.
-        if geometry.hoverRect(for: state.openBodySize).contains(NSEvent.mouseLocation) {
+        if geometry.hoverRect.contains(NSEvent.mouseLocation) {
             pointer.setInside(true)
             setOpen(true)
         }
@@ -262,14 +262,16 @@ final class NotchScreenPanel {
     /// arrangement changing. A pinned teleprompter surviving any of those
     /// would be a panel stuck open on a screen nobody is looking at.
     private func setOpen(_ open: Bool) {
+        // Re-entering while a deferred collapse is queued cancels that close,
+        // even though the published state still says the panel is expanded.
+        guard open || state.isOpen else { return }
+        openGeneration += 1
+        closeActiveRectWork?.cancel()
         guard state.isOpen != open else { return }
         // Closing ends the take, but only on the screen reading it: the pin is
         // a consequence of the script moving, so the script stops with the
         // panel it is moving on — and not with any other panel folding away.
         if !open, isPinned { vm.teleprompter.suspend() }
-        openGeneration += 1
-        closeActiveRectWork?.cancel()
-
         if open {
             // Grow the interactive area first so the pointer never falls
             // through a region the animation has not covered yet.
