@@ -10,6 +10,7 @@ struct SettingsPane: View {
     @ObservedObject var vm: NotchViewModel
     @ObservedObject var shelf: ShelfStore
     let screenshots: ScreenshotFolderWatcher
+    @Binding var bunkerExpanded: Bool
     @ObservedObject private var config = ConfigStore.shared
 
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -37,6 +38,10 @@ struct SettingsPane: View {
                         title: localized("Show Menu Bar Icon"),
                         isOn: menuBarIconVisibleBinding
                     )
+                }
+
+                section(localized("Bunker")) {
+                    BunkerSettingsView(network: vm.network, expanded: $bunkerExpanded)
                 }
 
                 // The rail is for what gets a glance between other things.

@@ -14,6 +14,7 @@ final class PanelState: ObservableObject {
     /// Whether this screen's panel holds the keyboard. Per screen because only
     /// one window can be key, and it is this one the user clicked into.
     @Published var wantsKeyboard = false { didSet { notify(wantsKeyboard != oldValue) } }
+    @Published var bunkerSettingsExpanded = false
 
     let geometry: NotchGeometry
     private let vm: NotchViewModel

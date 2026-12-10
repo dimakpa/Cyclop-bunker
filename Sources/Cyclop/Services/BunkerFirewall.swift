@@ -1,10 +1,12 @@
 import Darwin
 import Foundation
+import OSLog
 
 /// PF policy for the configured Happ and HTTP proxy chain.
 /// The rules stay in the kernel when Cyclop closes.
 enum BunkerFirewall {
     private static let stateDirectory = "/private/var/run/com.cyclop.bunker"
+    private static let logger = Logger(subsystem: "com.cyclop.app", category: "Bunker")
     private static var stateFile: String { stateDirectory + "/active" }
 
     static var needsDisarm: Bool {
@@ -16,8 +18,8 @@ enum BunkerFirewall {
     }
 
     static var armedIP: String? {
-        guard let receipt, receipt.count == 3, UInt64(receipt[1]) != nil else { return nil }
-        return String(receipt[2])
+        guard let receipt, UInt64(receipt[1]) != nil else { return nil }
+        return receipt.count == 3 ? String(receipt[2]) : BunkerProfile.load()?.expectedPublicIPv4
     }
 
     private static let bootSession: String? = {
@@ -34,22 +36,40 @@ enum BunkerFirewall {
         return fields
     }
 
-    static func change(_ profile: BunkerProfile?) -> String? {
+    static func change(_ profile: BunkerProfile?, clashInterface: String = "") -> String? {
+        if profile != nil, clashInterface.range(of: #"^utun[0-9]+\z"#, options: .regularExpression) == nil {
+            return "Could not identify Clash TUN for Bunker"
+        }
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", authorization, "--", script(for: profile), profile == nil ? "off" : "on"]
+        process.arguments = ["-e", authorization, "--", script(for: profile, clashInterface: clashInterface), profile == nil ? "off" : "on"]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return "Could not open macOS authorization" }
         let result = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return "Bunker change failed or was cancelled" }
+        guard process.terminationStatus == 0 else {
+            logger.error("Bunker authorization exited with status \(process.terminationStatus)")
+            return "Bunker change failed or was cancelled"
+        }
         switch String(decoding: result, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) {
         case "OK": return nil
-        case "BUSY": return "Another firewall is using PF"
-        case "ROUTES": return "Could not identify routes for Bunker"
-        default: return "Could not apply Bunker rules"
+        case "BUSY":
+            logger.error("Bunker requires PF to be idle")
+            return "Another firewall is using PF"
+        case "TUN":
+            logger.error("The configured Clash TUN does not own the IPv4 route")
+            return "Could not identify Clash TUN for Bunker"
+        case "ROUTES":
+            logger.error("Bunker could not identify the VPN or physical interfaces")
+            return "Could not identify routes for Bunker"
+        case "RULES":
+            logger.error("PF rejected the Bunker rules")
+            return "macOS rejected Bunker firewall rules"
+        default:
+            logger.error("Bunker firewall did not finish")
+            return "Could not apply Bunker rules"
         }
     }
 
@@ -61,7 +81,7 @@ enum BunkerFirewall {
 
     // Pass the script as a quoted argument. No user-writable file is executed
     // with administrator privileges, and commands use the system PATH.
-    private static func script(for profile: BunkerProfile?) -> String {
+    private static func script(for profile: BunkerProfile?, clashInterface: String) -> String {
         let workSetup: String
         let workRules: String
         if let work = profile?.workVPN {
@@ -101,8 +121,9 @@ enum BunkerFirewall {
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
         export LC_ALL=C
         umask 022
-        anchor=com.apple/cyclop.bunker
-        state="#(stateDirectory)"
+        # The stock com.apple wildcard evaluates children in name order.
+        anchor=com.apple/000.Cyclop-bunker
+        state="\#(stateDirectory)"
         active="$state/active"
         fail() { printf '%s\n' "$1"; exit 0; }
 
@@ -119,6 +140,7 @@ enum BunkerFirewall {
             # Replace only our filter rules. Releasing our reference leaves any
             # other PF owners alone.
             pfctl -a "$anchor" -f /dev/null 2>/dev/null || fail ERROR
+            pfctl -a com.apple/cyclop.bunker -f /dev/null 2>/dev/null || fail ERROR
             token=$(awk '{print $2}' "$active")
             if [[ "$token" =~ ^[0-9]+$ ]]; then
                 pfctl -X "$token" >/dev/null 2>&1 || true
@@ -143,7 +165,11 @@ enum BunkerFirewall {
                 NR == 2 && $1 == "anchor" && $2 == "\"com.apple/*\"" && (NF == 2 || (NF == 3 && $3 == "all")) { filter=1 }
                 END { exit !(NR == 2 && scrub && filter) }
             ' || return 1
-            [ -z "$anchors" ] || [ "$(printf '%s\n' "$anchors" | awk '{$1=$1;print}')" = "$anchor" ]
+            # Keep the stock AirDrop and Application Firewall rules loaded.
+            printf '%s\n' "$anchors" | awk -v ours="$anchor" '
+                NF == 0 || $1 == ours || $1 == "com.apple/200.AirDrop" || $1 == "com.apple/250.ApplicationFirewall" { next }
+                { exit 1 }
+            '
         }
         idle_pf || fail BUSY
 
@@ -153,10 +179,11 @@ enum BunkerFirewall {
         happ_status=$(scutil --nc status Happ)
         [ "$(printf '%s\n' "$happ_status" | head -1)" = Connected ] || fail ROUTES
         happ_if=$(printf '%s\n' "$happ_status" | awk '/InterfaceName : utun[0-9]+$/ {print $NF; exit}')
-        tun_if=$(interface_for 1.1.1.1)
-        [[ "$happ_if" =~ ^utun[0-9]+$ && "$tun_if" =~ ^utun[0-9]+$ && "$tun_if" != "$happ_if" ]] || fail ROUTES
-        # A default route on another VPN is never treated as the Clash TUN.
-        ifconfig "$tun_if" | awk '$1 == "inet" && $2 ~ /^198\.18\./ {found=1} END {exit !found}' || fail ROUTES
+        [[ "$happ_if" =~ ^utun[0-9]+$ ]] || fail ROUTES
+        tun_if="\#(clashInterface)"
+        # Match the interface reported by Mihomo to the actual IPv4 route.
+        [[ "$tun_if" != "$happ_if" && "$(interface_for 1.1.1.1)" == "$tun_if" ]] || fail TUN
+        ifconfig "$tun_if" | awk '$1 == "inet" {found=1} END {exit !found}' || fail TUN
 
         \#(workSetup)
         physical=$(ifconfig -l | tr ' ' '\n' | awk '/^en[0-9]+$/ {if (n++) printf ", "; printf "%s", $0}')
@@ -174,12 +201,12 @@ enum BunkerFirewall {
         block drop quick all
         PF
         )
-        printf '%s\n' "$rules" | pfctl -n -a "$anchor" -f - 2>/dev/null || fail ERROR
+        printf '%s\n' "$rules" | pfctl -n -a "$anchor" -f - 2>/dev/null || fail RULES
         idle_pf || fail BUSY
         printf '%s pending\n' "$boot" > "$active"
         if ! printf '%s\n' "$rules" | pfctl -a "$anchor" -f - 2>/dev/null; then
             rm -f "$active"
-            fail ERROR
+            fail RULES
         fi
         result=$(pfctl -E 2>&1) || fail ERROR
         token=$(printf '%s\n' "$result" | awk '$1 == "Token" && $2 == ":" {print $3}')

@@ -1,16 +1,16 @@
 import Darwin
 import Foundation
 
-struct BunkerProfile: Decodable, Sendable {
-    struct Endpoint: Decodable, Sendable {
-        enum Transport: String, Decodable, Sendable { case tcp, udp }
+struct BunkerProfile: Codable, Sendable {
+    struct Endpoint: Codable, Sendable {
+        enum Transport: String, Codable, Sendable { case tcp, udp }
 
         let transport: Transport
         let address: String
         let port: Int
     }
 
-    struct WorkVPN: Decodable, Sendable {
+    struct WorkVPN: Codable, Sendable {
         let service: String
         let peerIPv4: String
         let subnets: [String]
@@ -26,11 +26,40 @@ struct BunkerProfile: Decodable, Sendable {
     let happEndpoints: [Endpoint]
     let workVPN: WorkVPN?
 
-    static func load() -> Self? {
-        guard let data = try? Data(contentsOf: Support.file("bunker.json")), data.count <= 8192,
-              let profile = try? JSONDecoder().decode(Self.self, from: data),
-              profile.isValid else { return nil }
+    enum FileError: Error {
+        case invalid
+        case changed
+    }
+
+    static var file: URL { Support.file("bunker.json") }
+
+    static func readData() throws -> Data? {
+        do {
+            return try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    static func decode(_ data: Data) throws -> Self {
+        guard data.count <= 8192, let profile = try? JSONDecoder().decode(Self.self, from: data),
+              profile.isValid else { throw FileError.invalid }
         return profile
+    }
+
+    static func load() -> Self? {
+        guard let data = try? readData() else { return nil }
+        return try? decode(data)
+    }
+
+    func save(replacing original: Data?) throws -> Data {
+        guard isValid else { throw FileError.invalid }
+        guard try Self.readData() == original else { throw FileError.changed }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(self)
+        try data.write(to: Self.file, options: .atomic)
+        return data
     }
 
     // Only validated addresses, ports and names are interpolated in the PF

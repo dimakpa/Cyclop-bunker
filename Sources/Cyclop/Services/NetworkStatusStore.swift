@@ -131,8 +131,7 @@ final class NetworkStatusStore: ObservableObject {
             changeError = await Task.detached(priority: .userInitiated) {
                 guard enabled else { return BunkerFirewall.change(nil) }
                 guard let profile = BunkerProfile.load() else { return "Set up bunker.json first" }
-                if let error = NetworkStatusProbe.bunkerPreflight(profile) { return error }
-                return BunkerFirewall.change(profile)
+                return NetworkStatusProbe.enableBunker(profile)
             }.value
             bunkerEnabled = BunkerFirewall.needsDisarm
             bunkerArmed = BunkerFirewall.isArmed
@@ -161,7 +160,10 @@ private enum NetworkStatusProbe {
     typealias Exit = Store.Exit
 
     private struct ClashState: Decodable, Sendable {
-        struct Tun: Decodable, Sendable { let enable: Bool }
+        struct Tun: Decodable, Sendable {
+            let enable: Bool
+            let device: String?
+        }
 
         let tun: Tun
         let mixedPort: Int
@@ -219,8 +221,8 @@ private enum NetworkStatusProbe {
         return Store.Snapshot(tun: state?.tun.enable, exit: exit, vpnNames: vpns ?? [], proxyUsesHapp: happSettings?.proxyUsesHapp == true, stages: stages, time: Date())
     }
 
-    static func bunkerPreflight(_ profile: BunkerProfile) -> String? {
-        guard let state = clashState(), state.tun.enable else { return "Enable Proxy for Mac first" }
+    static func enableBunker(_ profile: BunkerProfile) -> String? {
+        guard let state = clashState() else { return "Clash is unavailable" }
         guard connectedVPNs()?.contains("Happ") == true else { return "Connect Happ first" }
         guard state.mode.lowercased() == "rule", state.mixedPort == profile.clashPort,
               happConfig(profile)?.bunkerProfile == true,
@@ -230,6 +232,23 @@ private enum NetworkStatusProbe {
               rules[0].type.lowercased() == "network", rules[0].payload?.lowercased() == "udp",
               rules[0].proxy == "REJECT", rules[1].type.lowercased() == "match", rules[1].proxy == profile.proxyName
         else { return "Bunker requires the configured route through Happ and the proxy" }
+
+        let startedTun = !state.tun.enable
+        if startedTun, !patchTun(true) { return "Clash did not turn TUN on" }
+        var rollbackTun = startedTun
+        defer { if rollbackTun, !BunkerFirewall.needsDisarm { _ = patchTun(false) } }
+
+        guard let device = activeTunDevice() else { return "Could not identify Clash TUN for Bunker" }
+        let error = BunkerFirewall.change(profile, clashInterface: device)
+        rollbackTun = startedTun && error != nil
+        return error
+    }
+
+    private static func activeTunDevice() -> String? {
+        for attempt in 0..<3 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.15) }
+            if let tun = clashState()?.tun, tun.enable, let device = tun.device, !device.isEmpty { return device }
+        }
         return nil
     }
 

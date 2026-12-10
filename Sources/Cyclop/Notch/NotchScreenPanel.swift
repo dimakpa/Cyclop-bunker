@@ -127,7 +127,7 @@ final class NotchScreenPanel {
         // Clicking away drops the keyboard but leaves the tab where it was, so
         // a click back into the panel has to be able to ask for it again.
         panel.onPress = { [weak self] in
-            guard let self, vm.clickTakesKeyboard else { return }
+            guard let self, vm.clickTakesKeyboard || (vm.tab == .settings && state.bunkerSettingsExpanded) else { return }
             state.wantsKeyboard = true
         }
 
@@ -183,6 +183,7 @@ final class NotchScreenPanel {
                     // Leaving the tab that types gives the keyboard back, on
                     // whichever screen was holding it.
                     if !tab.needsKeyboard { self.state.wantsKeyboard = false }
+                    if tab != .settings { self.state.bunkerSettingsExpanded = false }
                     guard self.state.isOpen else { return }
                     // A pass later: `openBodySize` reads `tab`, and this fires
                     // while the property is still being set.

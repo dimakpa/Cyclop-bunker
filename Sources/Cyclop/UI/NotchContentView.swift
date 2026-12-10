@@ -212,7 +212,13 @@ struct NotchContentView: View {
         case .utilities:
             UtilitiesPane(lock: vm.keyboardLock)
         case .settings:
-            SettingsPane(vm: vm, shelf: vm.shelf, screenshots: vm.screenshotFolder)
+            SettingsPane(vm: vm, shelf: vm.shelf, screenshots: vm.screenshotFolder, bunkerExpanded: Binding(
+                get: { panel.bunkerSettingsExpanded },
+                set: { expanded in
+                    panel.bunkerSettingsExpanded = expanded
+                    panel.wantsKeyboard = expanded
+                }
+            ))
         case .reminders:
             RemindersPane(reminders: vm.reminders, privacy: vm.privacy)
         case .workspaces:
