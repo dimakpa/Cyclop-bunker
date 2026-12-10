@@ -15,7 +15,7 @@ A native SwiftUI and AppKit utility that opens from the MacBook notch. It also w
 
 The app also includes media controls, a file shelf, clipboard history, snippets, Calendar, offline translation, currency conversion, a teleprompter, and a keyboard cleaning utility. The [full screenshot gallery](README.md#скриншоты) uses example data.
 
-**The Bunker kill switch has not shipped.** The current version observes the route and controls Clash TUN. It does not block direct connections if a VPN or proxy fails.
+**Bunker is experimental.** It requires [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev/releases), a connected [Happ](https://github.com/Happ-proxy/happ-desktop/releases/) instance and your own HTTP proxy. Clash must dial that proxy through Happ's local SOCKS5 listener. Configure your own endpoints in a local `bunker.json`. [Setup and example profile](README.md#настройка-бункера)
 
 ## Run
 

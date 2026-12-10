@@ -173,6 +173,21 @@
 "Public IP" = "Внешний IP";
 "IP not verified" = "IP не подтверждён";
 "Proxy for Mac" = "Прокси для Mac";
+"Bunker" = "Бункер";
+"No connection" = "Нет соединения";
+"Unexpected public IP" = "Другой внешний IP";
+"Enable Proxy for Mac first" = "Сначала включите «Прокси для Mac»";
+"Connect Happ first" = "Сначала подключите Happ";
+"Bunker requires the configured route through Happ and the proxy" = "Для «Бункера» нужен настроенный маршрут через Happ и прокси";
+"Expected public IP: %@" = "Ожидаемый внешний IP: %@";
+"Could not open macOS authorization" = "Не удалось запросить разрешение macOS";
+"Bunker change failed or was cancelled" = "Не удалось переключить «Бункер» или разрешение отменено";
+"Another firewall is using PF" = "Системный фильтр PF уже используется";
+"Could not identify routes for Bunker" = "Не удалось определить маршруты для «Бункера»";
+"Could not apply Bunker rules" = "Не удалось применить правила «Бункера»";
+"Set up bunker.json first" = "Сначала настройте файл bunker.json";
+"Public IP changed. Clash TUN was stopped" = "Внешний IP изменился. TUN в Clash выключен";
+"Public IP changed. Could not stop Clash TUN" = "Внешний IP изменился. Не удалось выключить TUN в Clash";
 "Controls Clash TUN" = "Включает и выключает TUN в Clash";
 "Clash is unavailable" = "Clash недоступен";
 "TUN on" = "TUN включён";
@@ -301,5 +316,3 @@
 "%@ · %d processes" = "%@ · %d процессов";
 "Expanded" = "Раскрыто";
 "Collapsed" = "Свёрнуто";
-
-"VPN · " = "VPN · ";

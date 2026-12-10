@@ -15,6 +15,17 @@ struct NetworkStatusPane: View {
         return activeRoute.contains(stage) ? stage : .site
     }
 
+    private var publicIP: String {
+        let ip = store.snapshot?.exit?.ip
+        if store.bunkerEnabled {
+            guard store.bunkerArmed else { return "—" }
+            if store.snapshot == nil { return "—" }
+            guard let ip else { return localized("No connection") }
+            if let expectedIP = BunkerFirewall.armedIP, ip != expectedIP { return localized("Unexpected public IP") }
+        }
+        return ip ?? "—"
+    }
+
     var body: some View {
         VStack(spacing: 11) {
             header
@@ -35,8 +46,10 @@ struct NetworkStatusPane: View {
                     Text(localized("Public IP"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.secondary)
-                    Text(store.snapshot?.exit?.ip ?? "—")
+                    Text(publicIP)
                         .font(.system(size: 23, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .textSelection(.enabled)
                     Text(regionName(store.snapshot?.exit?.region) ?? localized("IP not verified"))
                         .font(.system(size: 11))
@@ -56,12 +69,23 @@ struct NetworkStatusPane: View {
                         .toggleStyle(NotchToggleStyle())
                         .accessibilityLabel(Text(localized("Proxy for Mac")))
                         .accessibilityValue(Text(localized(store.snapshot?.tun == true ? "TUN on" : "TUN off")))
-                        .disabled(store.changing || store.snapshot?.tun == nil)
+                        .disabled(store.changing || store.bunkerEnabled || store.snapshot?.tun == nil)
                         .help(localized("Controls Clash TUN"))
                     }
                     Text(localized(store.snapshot?.tun == nil ? "Clash is unavailable" : store.snapshot?.tun == true ? "TUN on" : "TUN off"))
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.secondary)
+                    HStack(spacing: 6) {
+                        Text(localized("Bunker"))
+                            .accessibilityHidden(true)
+                        Toggle(isOn: Binding(get: { store.bunkerEnabled }, set: store.setBunkerEnabled)) {
+                            Text(localized("Bunker"))
+                        }
+                        .toggleStyle(NotchToggleStyle())
+                        .accessibilityLabel(Text(localized("Bunker")))
+                        .disabled(store.changing)
+                    }
+                    .help(bunkerHelp)
                 }
             }
             if let error = store.changeError {
@@ -80,8 +104,8 @@ struct NetworkStatusPane: View {
                 Text(localized("Internet route"))
                     .fontWeight(.medium)
                 Spacer(minLength: 4)
-                if let names = store.snapshot?.vpnNames, !names.isEmpty {
-                    Text("VPN · " + names.joined(separator: ", "))
+                if !visibleVPNNames.isEmpty {
+                    Text("VPN · " + visibleVPNNames.joined(separator: ", "))
                         .lineLimit(1)
                         .foregroundStyle(Theme.secondary)
                 }
@@ -100,6 +124,19 @@ struct NetworkStatusPane: View {
         }
         .padding(9)
         .background(Theme.surface.opacity(0.72), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var bunkerHelp: String {
+        guard let ip = BunkerFirewall.armedIP ?? BunkerProfile.load()?.expectedPublicIPv4 else {
+            return localized("Set up bunker.json first")
+        }
+        return localized("Expected public IP: %@", ip)
+    }
+
+    private var visibleVPNNames: [String] {
+        let names = store.snapshot?.vpnNames ?? []
+        guard let workVPN = BunkerProfile.load()?.workVPN else { return names }
+        return names.filter { $0.caseInsensitiveCompare(workVPN.service) != .orderedSame }
     }
 
     private func node(_ stage: Stage) -> some View {

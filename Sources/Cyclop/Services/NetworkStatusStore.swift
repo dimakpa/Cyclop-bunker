@@ -50,11 +50,35 @@ final class NetworkStatusStore: ObservableObject {
     @Published private(set) var history: [Stage: [Reading]] = [:]
     @Published private(set) var changing = false
     @Published private(set) var changeError: String?
+    @Published private(set) var bunkerEnabled = BunkerFirewall.needsDisarm
+    @Published private(set) var bunkerArmed = BunkerFirewall.isArmed
 
     private var polling: Task<Void, Never>?
     private var sampling: Task<Void, Never>?
+    private var networkPaneVisible = false
+
+    init() {
+        updatePolling()
+    }
 
     func start() {
+        networkPaneVisible = true
+        updatePolling()
+    }
+
+    func stop() {
+        networkPaneVisible = false
+        updatePolling()
+    }
+
+    private func updatePolling() {
+        guard networkPaneVisible || bunkerArmed else {
+            polling?.cancel()
+            polling = nil
+            sampling?.cancel()
+            sampling = nil
+            return
+        }
         guard polling == nil else { return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
@@ -64,25 +88,27 @@ final class NetworkStatusStore: ObservableObject {
         }
     }
 
-    func stop() {
-        polling?.cancel()
-        polling = nil
-        sampling?.cancel()
-        sampling = nil
-    }
-
     func refresh() {
         guard sampling == nil, !changing else { return }
         sampling = Task { [weak self] in
             let result = await NetworkStatusProbe.sample()
             guard !Task.isCancelled, let self else { return }
             sampling = nil
+            if let expectedIP = BunkerFirewall.armedIP, result.tun == true,
+               let ip = result.exit?.ip, ip != expectedIP {
+                changing = true
+                let closed = await Task.detached { NetworkStatusProbe.stopTunForBunker() }.value
+                changeError = closed ? "Public IP changed. Clash TUN was stopped" : "Public IP changed. Could not stop Clash TUN"
+                accept(closed ? await NetworkStatusProbe.sample() : result)
+                changing = false
+                return
+            }
             accept(result)
         }
     }
 
     func setProxyEnabled(_ enabled: Bool) {
-        guard !changing, let current = snapshot?.tun, current != enabled else { return }
+        guard !changing, !BunkerFirewall.needsDisarm, let current = snapshot?.tun, current != enabled else { return }
         changing = true
         changeError = nil
         sampling?.cancel()
@@ -95,8 +121,32 @@ final class NetworkStatusStore: ObservableObject {
         }
     }
 
+    func setBunkerEnabled(_ enabled: Bool) {
+        guard !changing, enabled != BunkerFirewall.needsDisarm else { return }
+        changing = true
+        changeError = nil
+        sampling?.cancel()
+        sampling = nil
+        Task {
+            changeError = await Task.detached(priority: .userInitiated) {
+                guard enabled else { return BunkerFirewall.change(nil) }
+                guard let profile = BunkerProfile.load() else { return "Set up bunker.json first" }
+                if let error = NetworkStatusProbe.bunkerPreflight(profile) { return error }
+                return BunkerFirewall.change(profile)
+            }.value
+            bunkerEnabled = BunkerFirewall.needsDisarm
+            bunkerArmed = BunkerFirewall.isArmed
+            snapshot = nil
+            changing = false
+            updatePolling()
+            refresh()
+        }
+    }
+
     private func accept(_ result: Snapshot) {
         snapshot = result
+        bunkerEnabled = BunkerFirewall.needsDisarm
+        bunkerArmed = BunkerFirewall.isArmed
         for (stage, reading) in result.stages {
             history[stage, default: []].append(reading)
             if history[stage, default: []].count > 12 {
@@ -115,9 +165,10 @@ private enum NetworkStatusProbe {
 
         let tun: Tun
         let mixedPort: Int
+        let mode: String
 
         enum CodingKeys: String, CodingKey {
-            case tun
+            case tun, mode
             case mixedPort = "mixed-port"
         }
     }
@@ -125,6 +176,17 @@ private enum NetworkStatusProbe {
     private struct HappConfig: Decodable, Sendable {
         let port: Int
         let proxyUsesHapp: Bool
+        let bunkerProfile: Bool
+    }
+
+    private struct ClashRules: Decodable {
+        struct Rule: Decodable {
+            let type: String
+            let payload: String?
+            let proxy: String
+        }
+
+        let rules: [Rule]
     }
 
     private static let traceURL = "https://www.cloudflare.com/cdn-cgi/trace"
@@ -132,26 +194,47 @@ private enum NetworkStatusProbe {
 
     static func sample() async -> Store.Snapshot {
         let state = await Task.detached { clashState() }.value
+        let bunker = BunkerFirewall.isArmed
         async let direct = Task.detached { checkExit() }.value
-        async let proxied = Task.detached { state.flatMap { proxyExit(port: $0.mixedPort) } }.value
+        async let proxied = Task.detached { bunker ? nil : state.flatMap { proxyExit(port: $0.mixedPort) } }.value
         async let happ = Task.detached { () -> (HappConfig?, Exit?) in
             guard let config = happConfig() else { return (nil, nil) }
+            if BunkerFirewall.needsDisarm { return (config, nil) }
             return (config, checkExit(proxy: "socks5h://127.0.0.1:\(config.port)"))
         }.value
         async let vpnState = Task.detached { connectedVPNs() }.value
         async let mac = Task.detached { localIPv4() }.value
-        let (exit, proxy, happResult, vpns, local) = await (direct, proxied, happ, vpnState, mac)
+        let (exit, proxyProbe, happResult, vpns, local) = await (direct, proxied, happ, vpnState, mac)
+        let proxy = bunker ? exit.flatMap { $0.ip == BunkerFirewall.armedIP ? $0 : nil } : proxyProbe
         let (happSettings, happExit) = happResult
         let happConnected = vpns?.contains { $0.caseInsensitiveCompare("Happ") == .orderedSame }
         let proxyHealth: Store.Health = proxy != nil ? .up : state == nil || happConnected == false ? .unknown : .intermittent
         let stages: [Store.Stage: Store.Reading] = [
             .mac: .init(health: local == nil ? .unknown : .up, address: local),
             .clash: .init(health: state == nil ? .off : .up, address: state.flatMap { $0.mixedPort > 0 ? "127.0.0.1:\($0.mixedPort)" : nil }),
-            .happ: .init(health: happConnected == false ? .off : happExit != nil ? .up : happConnected == true ? .intermittent : .unknown, address: happExit?.ip, region: happExit?.region),
+            .happ: .init(health: happConnected == false ? .off : happExit != nil || (happConnected == true && bunker) ? .up : happConnected == true ? .intermittent : .unknown, address: happExit?.ip, region: happExit?.region),
             .proxy: .init(health: proxyHealth, address: proxy?.ip, region: proxy?.region),
             .site: .init(health: exit == nil ? .unknown : .up, address: exit?.ip, region: exit?.region),
         ]
         return Store.Snapshot(tun: state?.tun.enable, exit: exit, vpnNames: vpns ?? [], proxyUsesHapp: happSettings?.proxyUsesHapp == true, stages: stages, time: Date())
+    }
+
+    static func bunkerPreflight(_ profile: BunkerProfile) -> String? {
+        guard let state = clashState(), state.tun.enable else { return "Enable Proxy for Mac first" }
+        guard connectedVPNs()?.contains("Happ") == true else { return "Connect Happ first" }
+        guard state.mode.lowercased() == "rule", state.mixedPort == profile.clashPort,
+              happConfig(profile)?.bunkerProfile == true,
+              let data = run("/usr/bin/curl", controllerArguments + ["http://localhost/rules"]),
+              let rules = try? JSONDecoder().decode(ClashRules.self, from: data).rules,
+              rules.count == 2,
+              rules[0].type.lowercased() == "network", rules[0].payload?.lowercased() == "udp",
+              rules[0].proxy == "REJECT", rules[1].type.lowercased() == "match", rules[1].proxy == profile.proxyName
+        else { return "Bunker requires the configured route through Happ and the proxy" }
+        return nil
+    }
+
+    static func stopTunForBunker() -> Bool {
+        patchTun(false) && clashState()?.tun.enable == false
     }
 
     /// Ask the running core to change only TUN. Verify the ordinary request
@@ -224,12 +307,13 @@ private enum NetworkStatusProbe {
         return Exit(ip: ip, region: region)
     }
 
-    private static func happConfig() -> HappConfig? {
+    private static func happConfig(_ profile: BunkerProfile? = nil) -> HappConfig? {
         let path = clashDirectory.appendingPathComponent("clash-verge.yaml").path
         // Read only the loopback port and the route's link to Happ.
         // The profile's credentials stay in Clash.
         let script = """
-        config = YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true)
+        path, proxy_name, proxy_ip, proxy_port, happ_port = ARGV
+        config = YAML.safe_load(File.read(path), aliases: true)
         nodes = Array(config['proxies'])
         happ = nodes.find { |node| node['name'].to_s.match?(/\\Ahapp\\b/i) &&
           node['type'] == 'socks5' && %w[127.0.0.1 localhost].include?(node['server']) }
@@ -238,10 +322,17 @@ private enum NetworkStatusProbe {
           rules = rules.reject { |kind, network| kind == 'NETWORK' && network.to_s.downcase == 'udp' }
           target = rules.first[1] if config['mode'] == 'rule' && rules.first&.first == 'MATCH'
           exit_node = nodes.find { |node| node['name'] == target }
-          puts JSON.generate(port: happ['port'], proxyUsesHapp: exit_node&.fetch('dialer-proxy', nil) == happ['name'])
+          uses_happ = exit_node&.fetch('dialer-proxy', nil) == happ['name']
+          bunker_profile = uses_happ && target == proxy_name && exit_node['type'] == 'http' &&
+            exit_node['server'] == proxy_ip && exit_node['port'].to_s == proxy_port &&
+            happ['server'] == '127.0.0.1' && happ['port'].to_s == happ_port &&
+            config['allow-lan'] == false && config.dig('dns', 'nameserver') == ["https://1.1.1.1/dns-query##{proxy_name}"]
+          puts JSON.generate(port: happ['port'], proxyUsesHapp: uses_happ, bunkerProfile: bunker_profile)
         end
         """
-        guard let data = run("/usr/bin/ruby", ["-ryaml", "-rjson", "-e", script, path]),
+        let settings = profile.map { [$0.proxyName, $0.proxyIPv4, String($0.proxyPort), String($0.happSocksPort)] }
+            ?? ["", "", "", ""]
+        guard let data = run("/usr/bin/ruby", ["-ryaml", "-rjson", "-e", script, path] + settings),
               let config = try? JSONDecoder().decode(HappConfig.self, from: data),
               (1...65535).contains(config.port) else { return nil }
         return config
