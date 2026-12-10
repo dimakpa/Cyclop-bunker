@@ -2,7 +2,7 @@
   <img src="docs/screenshots/icon.png" width="92" height="92" alt="Значок Cyclop">
   <h1>Cyclop Bunker</h1>
   <p>Панель для macOS, которая раскрывается из чёлки MacBook.<br>Сеть, процессы, напоминания и повседневные инструменты рядом с курсором.</p>
-  <p><a href="https://github.com/dimakpa/Cyclop-bunker/releases">Скачать</a> · <a href="#сборка-из-исходников">Собрать из исходников</a> · <a href="README.en.md">English</a></p>
+  <p><a href="https://github.com/dimakpa/Cyclop-bunker/raw/refs/heads/downloads/Cyclop-Bunker-macOS-arm64.zip">Скачать</a> · <a href="#сборка-из-исходников">Собрать из исходников</a> · <a href="README.en.md">English</a></p>
 </div>
 
 ![Панель сети Cyclop Bunker с внешним IP, маршрутом через Clash и Happ, состоянием прокси и историей проверок](docs/screenshots/network.png)
@@ -55,7 +55,7 @@ Cyclop показывает наблюдаемый маршрут по наст�
 
 Нужны **macOS 15 или новее** и Swift 6 для сборки. Панель работает и на Mac без чёлки. Чтобы открыть её, наведите курсор на верхнюю часть экрана по центру или нажмите значок Cyclop в строке меню.
 
-Готовая сборка для Apple Silicon доступна на [странице релизов](https://github.com/dimakpa/Cyclop-bunker/releases). Распакуйте архив и перенесите `Cyclop.app` в «Программы». Сборка подписана ad-hoc, поэтому при первом запуске macOS может потребовать подтверждение в «Конфиденциальность и безопасность». Идентификатор приложения совпадает с исходным Cyclop. Если он уже установлен, сохраните его копию перед заменой.
+Готовая сборка для Apple Silicon доступна в [ZIP-архиве](https://github.com/dimakpa/Cyclop-bunker/raw/refs/heads/downloads/Cyclop-Bunker-macOS-arm64.zip). Распакуйте архив и перенесите `Cyclop.app` в «Программы». Сборка подписана ad-hoc, поэтому при первом запуске macOS может потребовать подтверждение в «Конфиденциальность и безопасность». Идентификатор приложения совпадает с исходным Cyclop. Если он уже установлен, сохраните его копию перед заменой. [Контрольная сумма SHA-256](https://github.com/dimakpa/Cyclop-bunker/raw/refs/heads/downloads/SHA256SUMS.txt).
 
 ### Сборка из исходников
 

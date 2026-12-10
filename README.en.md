@@ -1,6 +1,6 @@
 # Cyclop Bunker
 
-[Русский](README.md) · [Downloads](https://github.com/dimakpa/Cyclop-bunker/releases)
+[Русский](README.md) · [Downloads](https://github.com/dimakpa/Cyclop-bunker/raw/refs/heads/downloads/Cyclop-Bunker-macOS-arm64.zip)
 
 A native SwiftUI and AppKit utility that opens from the MacBook notch. It also works on Macs without a physical notch.
 
@@ -19,7 +19,7 @@ The app also includes media controls, a file shelf, clipboard history, snippets,
 
 ## Run
 
-Requires macOS 15 or newer. The [release archive](https://github.com/dimakpa/Cyclop-bunker/releases) is an ad-hoc signed Apple Silicon build. macOS may ask you to approve the app in Privacy & Security. The fork uses the upstream app's bundle identifier. Keep a backup before replacing an existing Cyclop installation.
+Requires macOS 15 or newer. The [ZIP archive](https://github.com/dimakpa/Cyclop-bunker/raw/refs/heads/downloads/Cyclop-Bunker-macOS-arm64.zip) is an ad-hoc signed Apple Silicon build. macOS may ask you to approve the app in Privacy & Security. The fork uses the upstream app's bundle identifier. Keep a backup before replacing an existing Cyclop installation. [SHA-256 checksum](https://github.com/dimakpa/Cyclop-bunker/raw/refs/heads/downloads/SHA256SUMS.txt).
 
 To build with a Swift 6 toolchain:
 

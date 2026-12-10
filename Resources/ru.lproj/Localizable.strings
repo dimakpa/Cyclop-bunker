@@ -301,3 +301,5 @@
 "%@ · %d processes" = "%@ · %d процессов";
 "Expanded" = "Раскрыто";
 "Collapsed" = "Свёрнуто";
+
+"VPN · " = "VPN · ";

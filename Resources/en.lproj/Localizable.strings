@@ -274,3 +274,20 @@
 "%@ · %d processes" = "%@ · %d processes";
 "Expanded" = "Expanded";
 "Collapsed" = "Collapsed";
+
+/* Network panel */
+"Controls Clash TUN" = "Controls Clash TUN";
+"Earlier" = "Earlier";
+"IP not verified" = "IP not verified";
+"Internet route" = "Internet route";
+"Interrupted" = "Interrupted";
+"Last checks" = "Last checks";
+"Last known address" = "Last known address";
+"Network" = "Network";
+"No check yet" = "No check yet";
+"Not verified" = "Not verified";
+"Off" = "Off";
+"Proxy for Mac" = "Proxy for Mac";
+"Public IP" = "Public IP";
+"Responding" = "Responding";
+"VPN · " = "VPN · ";
