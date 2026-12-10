@@ -1,1 +1,1 @@
-9525620681a3c3483f90c06cce999d728d33a4c4faa2fadff366303e7448cba0  Cyclop-Bunker-macOS-arm64.zip
+d0366a691629d0eb55e60d8953dc6ba512f8b10fac5a8751637be9b014512873  Cyclop-Bunker-macOS-arm64.zip
